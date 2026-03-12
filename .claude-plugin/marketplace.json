@@ -1,0 +1,20 @@
+{
+  "name": "smart-meter-reader-skill",
+  "owner": {
+    "name": "niggeulimann"
+  },
+  "plugins": [
+    {
+      "name": "smart-meter-reader",
+      "source": "./plugins/smart-meter-reader",
+      "description": "Generates a complete smart electricity meter reader project for Raspberry Pi with IR read head, SQLite storage, and web dashboard. Supports D0 and SML protocols.",
+      "version": "1.0.0",
+      "author": {
+        "name": "niggeulimann"
+      },
+      "license": "MIT",
+      "keywords": ["smart-meter", "stromzähler", "raspberry-pi", "D0", "SML", "OBIS", "energy", "solar", "photovoltaik"],
+      "category": "iot"
+    }
+  ]
+}

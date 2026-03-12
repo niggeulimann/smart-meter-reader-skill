@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stromzähler</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --bg:        #0f172a;
+            --surface:   #1e293b;
+            --border:    #334155;
+            --text:      #e2e8f0;
+            --dim:       #94a3b8;
+            --muted:     #64748b;
+            --accent:    #38bdf8;
+            --green:     #4ade80;
+            --yellow:    #fbbf24;
+            --red:       #f87171;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            padding: 1rem;
+        }
+        .wrap { max-width: 880px; margin: 0 auto; }
+
+        /* ── Header ── */
+        header { text-align: center; padding: 1rem 0 .6rem; }
+        header h1 { font-size: 1.2rem; font-weight: 600; color: var(--accent); }
+        .status-bar {
+            display: flex; justify-content: center; align-items: center;
+            flex-wrap: wrap; gap: .3rem .6rem;
+            margin-top: .35rem; font-size: .72rem; color: var(--dim);
+        }
+        .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+               background: var(--red); vertical-align: middle; margin-right: 3px; }
+        .dot.ok { background: var(--green); }
+        .pill {
+            display: inline-flex; align-items: center; gap: .25rem;
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: 99px; padding: .18rem .6rem; font-size: .7rem;
+        }
+        .ring { width: 12px; height: 12px; border-radius: 50%;
+                border: 2px solid var(--border); border-top-color: var(--accent);
+                animation: spin 30s linear; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        /* ── Aktuelle Leistung ── */
+        .power-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: .75rem;
+            margin: .9rem 0;
+        }
+        .power-card {
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 1.2rem 1rem 1rem;
+            text-align: center;
+        }
+        .power-card.feed { border-top: 3px solid var(--green); }
+        .power-card.draw { border-top: 3px solid var(--yellow); }
+        .power-card.na   { opacity: .45; }
+
+        .power-icon { font-size: 1.3rem; line-height: 1; }
+        .power-name {
+            font-size: .7rem; text-transform: uppercase; letter-spacing: .06em;
+            color: var(--dim); margin: .3rem 0 .15rem;
+        }
+        .power-val {
+            font-size: 2.4rem; font-weight: 700; line-height: 1.1;
+        }
+        .power-card.feed .power-val { color: var(--green); }
+        .power-card.draw .power-val { color: var(--yellow); }
+        .power-card.na   .power-val { color: var(--muted); }
+        .power-unit { font-size: .9rem; font-weight: 400; color: var(--dim); margin-left: 2px; }
+        .power-sub  { font-size: .62rem; color: var(--muted); margin-top: .3rem; }
+
+        /* ── Tagesübersicht ── */
+        .day-box {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: 14px; padding: 1rem; margin-bottom: .75rem;
+        }
+        .day-head {
+            display: flex; justify-content: space-between; align-items: center;
+            flex-wrap: wrap; gap: .4rem; margin-bottom: .6rem;
+        }
+        .day-title { font-size: .9rem; font-weight: 600; }
+        .day-kwh   { font-size: .78rem; color: var(--dim); }
+        .day-kwh strong { color: var(--green); font-size: 1rem; }
+
+        .btn-row { display: flex; gap: .2rem; }
+        .btn-row button {
+            background: var(--bg); border: 1px solid var(--border); color: var(--dim);
+            padding: .25rem .55rem; border-radius: 6px; cursor: pointer; font-size: .72rem;
+            transition: all .12s;
+        }
+        .btn-row button.active { background: var(--accent); color: #0f172a;
+                                  border-color: var(--accent); font-weight: 600; }
+        .btn-row button:hover:not(.active) { border-color: var(--accent); color: var(--text); }
+
+        .chart-wrap { position: relative; height: 180px; }
+
+        /* ── Statistik-Streifen ── */
+        .stats-row {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: .6rem;
+            margin-bottom: .75rem;
+        }
+        .stat {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: 10px; padding: .75rem .85rem; text-align: center;
+        }
+        .stat-label { font-size: .65rem; text-transform: uppercase;
+                      letter-spacing: .05em; color: var(--dim); margin-bottom: .3rem; }
+        .stat-pair { display: flex; justify-content: center; gap: .7rem; }
+        .stat-item { flex: 1; min-width: 0; }
+        .stat-val   { font-size: 1.1rem; font-weight: 600; line-height: 1.2; }
+        .stat-val.feed { color: var(--green); }
+        .stat-val.draw { color: var(--yellow); }
+        .stat-sub   { font-size: .58rem; color: var(--muted); }
+        .stat-divider { width: 1px; background: var(--border); align-self: stretch; }
+
+        /* ── Zählerstände (collapsible) ── */
+        details { margin-bottom: 2rem; }
+        summary {
+            font-size: .72rem; text-transform: uppercase; letter-spacing: .06em;
+            color: var(--muted); cursor: pointer; padding: .4rem 0;
+            user-select: none; list-style: none;
+        }
+        summary::before { content: '▶  '; font-size: .6rem; }
+        details[open] summary::before { content: '▼  '; }
+        .counter-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: .6rem; margin-top: .5rem;
+        }
+        .counter-card {
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: 10px; padding: .8rem .9rem;
+        }
+        .counter-card.feed { border-left: 3px solid var(--green); }
+        .counter-card.draw { border-left: 3px solid var(--yellow); }
+        .cc-name  { font-size: .78rem; color: var(--dim); margin-bottom: .2rem; }
+        .cc-val   { font-size: 1.3rem; font-weight: 600; }
+        .counter-card.feed .cc-val { color: var(--green); }
+        .counter-card.draw .cc-val { color: var(--yellow); }
+        .cc-unit  { font-size: .65rem; color: var(--muted); margin-left: 2px; }
+        .cc-meta  { font-size: .58rem; color: var(--muted); margin-top: .2rem; }
+
+        .no-data { text-align: center; padding: 1.5rem; color: var(--muted); font-size: .82rem; }
+
+        @media (max-width: 520px) {
+            .power-val { font-size: 1.9rem; }
+            .stats-row { grid-template-columns: 1fr 1fr; }
+            .stats-row .stat:last-child { display: none; }
+        }
+    </style>
+</head>
+<body>
+<div class="wrap">
+
+    <header>
+        <h1>⚡ Stromzähler</h1>
+        <div class="status-bar">
+            <span><span class="dot" id="dot"></span><span id="statusText">Verbinde…</span></span>
+            <span id="lastRead" style="display:none"></span>
+            <span class="pill">
+                <span class="ring" id="ring"></span>
+                <span id="cd">30s</span>
+            </span>
+        </div>
+    </header>
+
+    <!-- Aktuelle Leistung -->
+    <div class="power-grid">
+        <div class="power-card feed" id="cardFeed">
+            <div class="power-icon">☀️</div>
+            <div class="power-name">Einspeisung</div>
+            <div class="power-val"><span id="valFeed">—</span><span class="power-unit">kW</span></div>
+            <div class="power-sub">Solar → Netz · OBIS 2.7.0</div>
+        </div>
+        <div class="power-card draw" id="cardDraw">
+            <div class="power-icon">🔌</div>
+            <div class="power-name">Bezug</div>
+            <div class="power-val"><span id="valDraw">—</span><span class="power-unit">kW</span></div>
+            <div class="power-sub">Netz → Haus · OBIS 1.7.0</div>
+        </div>
+    </div>
+
+    <!-- Tagesübersicht -->
+    <div class="day-box">
+        <div class="day-head">
+            <div>
+                <span class="day-title" id="chartTitle">Heute</span>
+                &nbsp;<span class="day-kwh" id="chartKwh"></span>
+            </div>
+            <div class="btn-row" id="periodBtns">
+                <button data-mode="today"      class="active">Heute</button>
+                <button data-mode="yesterday"          >Gestern</button>
+                <button data-mode="week"               >7 Tage</button>
+            </div>
+        </div>
+        <div class="chart-wrap">
+            <canvas id="chart"></canvas>
+        </div>
+    </div>
+
+    <!-- Statistik: Einspeisung + Bezug -->
+    <div class="stats-row" id="statsRow">
+        <div class="stat" id="statPrimary">
+            <div class="stat-label" id="statPrimaryLabel">Heute</div>
+            <div class="stat-pair">
+                <div class="stat-item"><div class="stat-val feed" id="statPrimaryFeed">—</div><div class="stat-sub">☀️ Einspeisung</div></div>
+                <div class="stat-divider"></div>
+                <div class="stat-item"><div class="stat-val draw" id="statPrimaryDraw">—</div><div class="stat-sub">🔌 Bezug</div></div>
+            </div>
+        </div>
+        <div class="stat">
+            <div class="stat-label">Diese Woche</div>
+            <div class="stat-pair">
+                <div class="stat-item"><div class="stat-val feed" id="statWeekFeed">—</div><div class="stat-sub">☀️ Einspeisung</div></div>
+                <div class="stat-divider"></div>
+                <div class="stat-item"><div class="stat-val draw" id="statWeekDraw">—</div><div class="stat-sub">🔌 Bezug</div></div>
+            </div>
+        </div>
+        <div class="stat">
+            <div class="stat-label">Diesen Monat</div>
+            <div class="stat-pair">
+                <div class="stat-item"><div class="stat-val feed" id="statMonthFeed">—</div><div class="stat-sub">☀️ Einspeisung</div></div>
+                <div class="stat-divider"></div>
+                <div class="stat-item"><div class="stat-val draw" id="statMonthDraw">—</div><div class="stat-sub">🔌 Bezug</div></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Zählerstände (eingeklappt) -->
+    <details>
+        <summary>Zählerstände (für Ablesung)</summary>
+        <div class="counter-grid" id="counterGrid">
+            <div class="no-data">Warte auf Daten…</div>
+        </div>
+    </details>
+
+</div>
+<script>
+const API = window.location.origin;
+const REFRESH = 30_000;
+let chart = null;
+let mode = 'today';
+let cdSecs = REFRESH / 1000;
+let cdTimer = null;
+
+// ── Countdown ─────────────────────────────────────────────────
+function resetCountdown() {
+    cdSecs = REFRESH / 1000;
+    clearInterval(cdTimer);
+    const ring = document.getElementById('ring');
+    ring.style.animation = 'none'; void ring.offsetWidth; ring.style.animation = '';
+    cdTimer = setInterval(() => {
+        cdSecs = Math.max(0, cdSecs - 1);
+        document.getElementById('cd').textContent = cdSecs > 0 ? `${cdSecs}s` : '…';
+    }, 1000);
+}
+
+// ── Aktuelle Werte ────────────────────────────────────────────
+async function loadCurrent() {
+    try {
+        const d = await (await fetch(`${API}/api/current`)).json();
+        const vals = d.values || [];
+
+        const dot = document.getElementById('dot');
+        dot.className = vals.length ? 'dot ok' : 'dot';
+        document.getElementById('statusText').textContent =
+            vals.length ? (d.source === 'live' ? 'Live' : 'Datenbank') : 'Keine Daten';
+
+        if (vals.length) {
+            const latest = vals.reduce((a,b) => (a.timestamp||'') > (b.timestamp||'') ? a : b);
+            if (latest.timestamp) {
+                const lr = document.getElementById('lastRead');
+                lr.textContent = 'Messung ' + new Date(latest.timestamp).toLocaleTimeString('de-DE');
+                lr.style.display = '';
+            }
+        }
+
+        const byCode = Object.fromEntries(vals.map(v => [v.obis_code, v]));
+
+        // Einspeisung (2.7.0)
+        const feed = byCode['2.7.0'];
+        if (feed) {
+            document.getElementById('valFeed').textContent = fmt(feed.value, 3);
+            document.getElementById('cardFeed').classList.remove('na');
+        } else {
+            document.getElementById('valFeed').textContent = '—';
+            document.getElementById('cardFeed').classList.add('na');
+        }
+
+        // Bezug (1.7.0)
+        const draw = byCode['1.7.0'];
+        if (draw) {
+            document.getElementById('valDraw').textContent = fmt(draw.value, 3);
+            document.getElementById('cardDraw').classList.remove('na');
+        } else {
+            document.getElementById('valDraw').textContent = '—';
+            document.getElementById('cardDraw').classList.add('na');
+        }
+
+        // Zählerstände (alle außer Momentanleistung)
+        const POWER = ['2.7.0','1.7.0','16.7.0'];
+        const counters = vals
+            .filter(v => !POWER.includes(v.obis_code) && v.value > 0)
+            .sort((a,b) => a.obis_code.startsWith('2') ? -1 : 1);
+        renderCounters(counters);
+
+    } catch(e) {
+        document.getElementById('dot').className = 'dot';
+        document.getElementById('statusText').textContent = 'Fehler';
+    }
+}
+
+function renderCounters(list) {
+    const g = document.getElementById('counterGrid');
+    if (!list.length) { g.innerHTML = '<div class="no-data">Keine Zählerstände</div>'; return; }
+    g.innerHTML = list.map(v => {
+        const feed = v.obis_code.startsWith('2');
+        const t = v.timestamp ? new Date(v.timestamp).toLocaleString('de-DE',
+            {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}) : '';
+        return `<div class="counter-card ${feed ? 'feed' : 'draw'}">
+            <div class="cc-name">${v.description || v.obis_code}</div>
+            <div class="cc-val">${fmt(v.value, 2)}<span class="cc-unit">${v.unit||'kWh'}</span></div>
+            <div class="cc-meta">OBIS ${v.obis_code} &nbsp;·&nbsp; ${t}</div>
+        </div>`;
+    }).join('');
+}
+
+// ── Chart ─────────────────────────────────────────────────────
+// DB speichert Timestamps in lokaler Zeit ohne Z ("2026-03-01T13:19:45").
+// toISOString() liefert UTC mit Z → 1h Versatz in CET → letzte Stunde fehlt im Chart.
+// Lösung: ISO-String in lokaler Zeit erzeugen (kein Z, kein Offset).
+function localISO(d) {
+    const off = d.getTimezoneOffset() * 60000;
+    return new Date(d.getTime() - off).toISOString().slice(0, -1);
+}
+
+function timeRange(m) {
+    const now = new Date();
+    const today = new Date(now); today.setHours(0,0,0,0);
+    if (m === 'today')
+        return { from: localISO(today), to: localISO(now), label: 'Heute' };
+    if (m === 'yesterday') {
+        const y0 = new Date(today); y0.setDate(y0.getDate()-1);
+        return { from: localISO(y0), to: localISO(today), label: 'Gestern' };
+    }
+    const w = new Date(now); w.setDate(w.getDate()-7);
+    return { from: localISO(w), to: localISO(now), label: 'Letzte 7 Tage' };
+}
+
+async function loadChart(m) {
+    mode = m;
+    const { from, to, label } = timeRange(m);
+    document.getElementById('chartTitle').textContent = label;
+
+    const [ptsFeed, ptsDraw] = await Promise.all([
+        fetchHistory('2.7.0', from, to),
+        fetchHistory('1.7.0', from, to),
+    ]);
+
+    const ctx = document.getElementById('chart').getContext('2d');
+    if (chart) { chart.destroy(); chart = null; }
+
+    const isWeek = m === 'week';
+    const fmtLabel = ts => {
+        const d = new Date(ts);
+        return isWeek
+            ? d.toLocaleDateString('de-DE',{weekday:'short',day:'2-digit'}) + ' ' +
+              d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})
+            : d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+    };
+
+    // Jeder Datensatz bekommt seine eigenen {x, y}-Paare mit echten Timestamps.
+    // So werden Einspeisung und Bezug korrekt zeitlich ausgerichtet,
+    // auch wenn sie unterschiedlich viele Messpunkte haben.
+    const toXY = pts => pts.map(p => ({ x: new Date(p.timestamp).getTime(), y: p.value }));
+    const allTs = [
+        ...ptsFeed.map(p => new Date(p.timestamp).getTime()),
+        ...ptsDraw.map(p => new Date(p.timestamp).getTime()),
+    ].sort((a,b) => a-b);
+    const totalPts = ptsFeed.length + ptsDraw.length;
+
+    // Hilfsfunktion: flache Linie über den gesamten Zeitbereich
+    const peakLine = (pts, val, color, label) => {
+        const xs = pts.map(p => new Date(p.timestamp).getTime());
+        return {
+            label,
+            data: [{ x: Math.min(...xs), y: val }, { x: Math.max(...xs), y: val }],
+            borderColor: color,
+            borderDash: [6, 4],
+            borderWidth: 1.5,
+            pointRadius: 0,
+            fill: false,
+            tension: 0,
+        };
+    };
+
+    const datasets = [];
+    if (ptsFeed.length) {
+        datasets.push({
+            label: 'Einspeisung (kW)', data: toXY(ptsFeed),
+            borderColor: '#4ade80', backgroundColor: '#4ade8015',
+            fill: true, tension: 0.35,
+            pointRadius: totalPts > 150 ? 0 : 2, borderWidth: 2,
+        });
+        const maxFeed = Math.max(...ptsFeed.map(p => p.value));
+        if (maxFeed > 0)
+            datasets.push(peakLine(ptsFeed, maxFeed, '#4ade8066',
+                `Max ${maxFeed.toLocaleString('de-DE',{maximumFractionDigits:2})} kW`));
+    }
+    if (ptsDraw.length) {
+        datasets.push({
+            label: 'Bezug (kW)', data: toXY(ptsDraw),
+            borderColor: '#fbbf24', backgroundColor: '#fbbf2415',
+            fill: true, tension: 0.35,
+            pointRadius: totalPts > 150 ? 0 : 2, borderWidth: 2,
+        });
+        const maxDraw = Math.max(...ptsDraw.map(p => p.value));
+        if (maxDraw > 0)
+            datasets.push(peakLine(ptsDraw, maxDraw, '#fbbf2466',
+                `Max ${maxDraw.toLocaleString('de-DE',{maximumFractionDigits:2})} kW`));
+    }
+
+    chart = new Chart(ctx, {
+        type: 'line',
+        data: { datasets },
+        options: {
+            responsive: true, maintainAspectRatio: false, animation: false,
+            interaction: { intersect: false, mode: 'index' },
+            plugins: {
+                legend: {
+                    display: datasets.length > 1,
+                    labels: { color: '#94a3b8', boxWidth: 12, font: { size: 11 } }
+                },
+                tooltip: { callbacks: {
+                    title: items => {
+                        const d = new Date(items[0].parsed.x);
+                        return d.toLocaleTimeString('de-DE', {hour:'2-digit', minute:'2-digit'});
+                    },
+                    label: c => `${c.dataset.label.split(' ')[0]}: ${c.parsed.y.toLocaleString('de-DE',{maximumFractionDigits:3})} kW`
+                }}
+            },
+            scales: {
+                x: {
+                    type: 'linear',
+                    ticks: {
+                        color: '#64748b',
+                        maxTicksLimit: isWeek ? 8 : 8,
+                        callback: v => {
+                            const d = new Date(v);
+                            return isWeek
+                                ? d.toLocaleDateString('de-DE',{weekday:'short',day:'2-digit'})
+                                : d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+                        }
+                    },
+                    grid: { color:'rgba(51,65,85,.4)' }
+                },
+                y: {
+                    beginAtZero: true,
+                    ticks: { color:'#64748b', callback: v => v+' kW' },
+                    grid:  { color:'rgba(51,65,85,.4)' }
+                }
+            }
+        }
+    });
+}
+
+async function fetchHistory(obis, from, to) {
+    try {
+        const r = await fetch(`${API}/api/history?obis=${obis}&from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&limit=2000`);
+        return (await r.json()).data || [];
+    } catch { return []; }
+}
+
+// ── Statistiken ───────────────────────────────────────────────
+// Holt einen Feed+Draw-Stat und schreibt in die angegebenen DOM-IDs
+async function loadPairStat(period, feedId, drawId) {
+    for (const [obis, elId] of [['2.8.0', feedId], ['1.8.0', drawId]]) {
+        try {
+            const s = await (await fetch(`${API}/api/stats?obis=${obis}&period=${period}`)).json();
+            document.getElementById(elId).textContent =
+                (s.consumption != null && s.count > 1) ? fmt(Math.max(0, s.consumption), 2) : '—';
+        } catch { document.getElementById(elId).textContent = '—'; }
+    }
+}
+
+async function loadStats() {
+    // Primäre Kachel passt sich dem aktiven Chart-Modus an
+    const modeMap = { today: 'day', yesterday: 'yesterday', week: '7days' };
+    const labelMap = { today: 'Heute', yesterday: 'Gestern', week: 'Letzte 7 Tage' };
+    const primaryPeriod = modeMap[mode] || 'day';
+    document.getElementById('statPrimaryLabel').textContent = labelMap[mode] || 'Heute';
+
+    await Promise.all([
+        loadPairStat(primaryPeriod, 'statPrimaryFeed', 'statPrimaryDraw'),
+        loadPairStat('week',  'statWeekFeed',  'statWeekDraw'),
+        loadPairStat('month', 'statMonthFeed', 'statMonthDraw'),
+    ]);
+
+    // kWh-Anzeige im Chart-Header (immer passend zum aktiven Modus)
+    try {
+        const [sf, sd] = await Promise.all([
+            (await fetch(`${API}/api/stats?obis=2.8.0&period=${primaryPeriod}`)).json(),
+            (await fetch(`${API}/api/stats?obis=1.8.0&period=${primaryPeriod}`)).json(),
+        ]);
+        const el = document.getElementById('chartKwh');
+        const parts = [];
+        if (sf.consumption != null && sf.count > 1)
+            parts.push(`<span style="color:var(--green)">${fmt(Math.max(0, sf.consumption), 2)}</span> ☀️`);
+        if (sd.consumption != null && sd.count > 1)
+            parts.push(`<span style="color:var(--yellow)">${fmt(Math.max(0, sd.consumption), 2)}</span> 🔌`);
+        el.innerHTML = parts.length ? parts.join(' &nbsp;·&nbsp; ') + ' kWh' : '';
+    } catch {}
+}
+
+// ── Hilfsfunktionen ───────────────────────────────────────────
+function fmt(n, dec) {
+    if (n == null) return '—';
+    return Number(n).toLocaleString('de-DE', {
+        minimumFractionDigits: dec, maximumFractionDigits: dec });
+}
+
+// ── Period-Buttons ────────────────────────────────────────────
+document.getElementById('periodBtns').addEventListener('click', e => {
+    const btn = e.target.closest('button[data-mode]');
+    if (!btn) return;
+    document.querySelectorAll('#periodBtns button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    loadChart(btn.dataset.mode);
+    loadStats();  // Stats an neuen Zeitraum anpassen
+});
+
+// ── Tooltip schließen bei Klick außerhalb des Charts ──────────
+document.addEventListener('click', e => {
+    if (chart && !e.target.closest('.chart-wrap')) {
+        chart.setActiveElements([]);
+        chart.tooltip.setActiveElements([], {x: 0, y: 0});
+        chart.update('none');
+    }
+});
+
+// ── Refresh-Loop ──────────────────────────────────────────────
+async function refresh() {
+    resetCountdown();
+    await Promise.all([loadCurrent(), loadChart(mode), loadStats()]);
+}
+
+refresh();
+setInterval(refresh, REFRESH);
+</script>
+</body>
+</html>

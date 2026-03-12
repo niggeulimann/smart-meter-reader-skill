@@ -1,0 +1,5 @@
+{
+  "name": "smart-meter-reader",
+  "version": "1.0.0",
+  "description": "Generates a complete smart electricity meter reader project for Raspberry Pi with IR read head, SQLite storage, and web dashboard. Supports D0 (IEC 62056-21) and SML protocols."
+}
